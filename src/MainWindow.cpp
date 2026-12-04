@@ -56,14 +56,57 @@ QFrame *metricCard(const QString &title, QLabel *&value, QProgressBar *&bar,
     layout->addWidget(bar);
     return card;
 }
+
+QFrame *networkCard(QLabel *&downloadValue, QLabel *&uploadValue, QWidget *parent)
+{
+    auto *card = new QFrame(parent);
+    card->setObjectName(QStringLiteral("metricCard"));
+    auto *layout = new QVBoxLayout(card);
+    layout->setContentsMargins(20, 14, 20, 14);
+    layout->setSpacing(10);
+
+    auto *title = new QLabel(QStringLiteral("实时网速"), card);
+    title->setObjectName(QStringLiteral("muted"));
+    layout->addWidget(title);
+
+    auto *row = new QHBoxLayout;
+    row->setSpacing(16);
+
+    const auto makeDirection = [&](const QString &caption, QLabel *&valueLabel) {
+        auto *box = new QHBoxLayout;
+        box->setSpacing(8);
+        auto *label = new QLabel(caption, card);
+        label->setObjectName(QStringLiteral("muted"));
+        valueLabel = new QLabel(QStringLiteral("-- MB/S"), card);
+        valueLabel->setObjectName(QStringLiteral("networkValue"));
+        box->addWidget(label);
+        box->addWidget(valueLabel);
+        box->addStretch();
+        return box;
+    };
+
+    row->addLayout(makeDirection(QStringLiteral("下行 ↓"), downloadValue), 1);
+    row->addLayout(makeDirection(QStringLiteral("上行 ↑"), uploadValue), 1);
+    layout->addLayout(row);
+    return card;
+}
+
+QString formatNetworkSpeed(double speedMBps, bool valid)
+{
+    if (!valid || !std::isfinite(speedMBps))
+        return QStringLiteral("-- MB/S");
+    const double clamped = qMax(0.0, speedMBps);
+    const int decimals = clamped >= 100.0 ? 1 : 2;
+    return QStringLiteral("%1 MB/S").arg(clamped, 0, 'f', decimals);
+}
 }
 
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
 {
     setWindowTitle(QStringLiteral("轻量性能监测"));
-    resize(560, 650);
-    setMinimumSize(480, 640);
+    resize(560, 720);
+    setMinimumSize(480, 680);
     auto *central = new QWidget(this);
     setCentralWidget(central);
     auto *layout = new QVBoxLayout(central);
@@ -72,7 +115,7 @@ MainWindow::MainWindow(QWidget *parent)
     auto *title = new QLabel(QStringLiteral("性能概览"), this);
     title->setObjectName(QStringLiteral("title"));
     layout->addWidget(title);
-    auto *subtitle = new QLabel(QStringLiteral("每秒更新系统 CPU 与物理内存使用情况"), this);
+    auto *subtitle = new QLabel(QStringLiteral("每秒更新系统 CPU、物理内存与实时网速"), this);
     subtitle->setObjectName(QStringLiteral("muted"));
     layout->addWidget(subtitle);
 
@@ -81,6 +124,7 @@ MainWindow::MainWindow(QWidget *parent)
     cards->addWidget(metricCard(QStringLiteral("CPU 使用率"), m_cpuValue, m_cpuBar, this));
     cards->addWidget(metricCard(QStringLiteral("内存使用率"), m_memoryValue, m_memoryBar, this));
     layout->addLayout(cards);
+    layout->addWidget(networkCard(m_downloadSpeedValue, m_uploadSpeedValue, this));
     m_status = new QLabel(QStringLiteral("等待首次采样…"), this);
     m_status->setWordWrap(true);
     layout->addWidget(m_status);
@@ -137,6 +181,7 @@ MainWindow::MainWindow(QWidget *parent)
         "QLabel#title { font-size: 24px; font-weight: 600; }"
         "QLabel#muted { color: #66758c; font-size: 12px; }"
         "QLabel#metricValue { font-size: 30px; font-weight: 600; }"
+        "QLabel#networkValue { font-family: 'Segoe UI'; font-size: 20px; font-weight: 600; color: #243249; }"
         "QFrame#metricCard, QFrame#settingsCard { background: white; border: 1px solid #e1e7ef; border-radius: 12px; }"
         "QProgressBar { border: none; border-radius: 3px; background: #eaf0f6; }"
         "QProgressBar::chunk { background: #30ae83; border-radius: 3px; }"
@@ -182,6 +227,10 @@ void MainWindow::setMetrics(const MetricsSnapshot &snapshot)
         m_cpuBar->setValue(0);
         m_memoryBar->setValue(0);
     }
+    const bool netValid = snapshot.networkValid && std::isfinite(snapshot.downloadSpeedMBps)
+        && std::isfinite(snapshot.uploadSpeedMBps);
+    m_downloadSpeedValue->setText(formatNetworkSpeed(snapshot.downloadSpeedMBps, netValid));
+    m_uploadSpeedValue->setText(formatNetworkSpeed(snapshot.uploadSpeedMBps, netValid));
     refreshStatus();
 }
 

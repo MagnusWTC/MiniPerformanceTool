@@ -1,8 +1,10 @@
 #include "MetricsController.h"
+#include "WindowsMetricsProvider.h"
 
 #include <QSignalSpy>
 #include <QTest>
 
+#include <cmath>
 #include <limits>
 #include <memory>
 #include <utility>
@@ -40,6 +42,9 @@ void compareSnapshot(const MetricsSnapshot &actual, const MetricsSnapshot &expec
     QCOMPARE(actual.memoryUsagePercent, expected.memoryUsagePercent);
     QCOMPARE(actual.timestampMs, expected.timestampMs);
     QCOMPARE(actual.valid, expected.valid);
+    QCOMPARE(actual.downloadSpeedMBps, expected.downloadSpeedMBps);
+    QCOMPARE(actual.uploadSpeedMBps, expected.uploadSpeedMBps);
+    QCOMPARE(actual.networkValid, expected.networkValid);
 }
 }
 
@@ -52,12 +57,13 @@ private slots:
     void startSchedulesUpdatesAndStopCancelsThem();
     void intervalBounds_data();
     void intervalBounds();
+    void windowsProviderSamplesNetworkAfterBaseline();
 };
 
 void MetricsControllerTest::forwardsInitialInvalidAndSubsequentValidSamples()
 {
-    const MetricsSnapshot initial{0.0, 37.5, 1000, false};
-    const MetricsSnapshot subsequent{92.25, 46.75, 2000, true};
+    const MetricsSnapshot initial{0.0, 37.5, 1000, false, 0.0, 0.0, false};
+    const MetricsSnapshot subsequent{92.25, 46.75, 2000, true, 12.45, 1.80, true};
     auto provider = std::make_unique<FakeProvider>(
         std::vector<MetricsSnapshot>{initial, subsequent});
     MetricsController controller(std::move(provider));
@@ -128,6 +134,25 @@ void MetricsControllerTest::intervalBounds()
 
     QCOMPARE(controller.intervalMs(), expected);
     QVERIFY(!controller.isRunning());
+}
+
+void MetricsControllerTest::windowsProviderSamplesNetworkAfterBaseline()
+{
+#ifdef Q_OS_WIN
+    WindowsMetricsProvider provider;
+    const MetricsSnapshot first = provider.sample();
+    QVERIFY(!first.networkValid);
+
+    QTest::qWait(80);
+    const MetricsSnapshot second = provider.sample();
+    QVERIFY(second.networkValid);
+    QVERIFY(std::isfinite(second.downloadSpeedMBps));
+    QVERIFY(std::isfinite(second.uploadSpeedMBps));
+    QVERIFY(second.downloadSpeedMBps >= 0.0);
+    QVERIFY(second.uploadSpeedMBps >= 0.0);
+#else
+    QSKIP("Windows-only provider test");
+#endif
 }
 
 QTEST_GUILESS_MAIN(MetricsControllerTest)

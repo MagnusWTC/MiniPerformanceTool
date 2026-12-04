@@ -43,6 +43,7 @@ target_link_libraries(MiniPerformanceTool PRIVATE Qt${QT_VERSION_MAJOR}::Widgets
 
 if(WIN32)
     target_compile_definitions(MiniPerformanceTool PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+    target_link_libraries(MiniPerformanceTool PRIVATE iphlpapi)
     set_target_properties(MiniPerformanceTool PROPERTIES WIN32_EXECUTABLE TRUE)
 endif()
 
@@ -65,6 +66,7 @@ if(BUILD_TESTING)
     endif()
     if(WIN32)
         target_compile_definitions(MetricsControllerTest PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+        target_link_libraries(MetricsControllerTest PRIVATE iphlpapi)
     endif()
     add_test(NAME MetricsControllerTest COMMAND MetricsControllerTest)
     add_executable(WidgetBehaviorTest

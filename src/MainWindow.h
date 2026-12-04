@@ -33,6 +33,8 @@ private:
 
     QLabel *m_cpuValue;
     QLabel *m_memoryValue;
+    QLabel *m_downloadSpeedValue;
+    QLabel *m_uploadSpeedValue;
     QLabel *m_status;
     QProgressBar *m_cpuBar;
     QProgressBar *m_memoryBar;
