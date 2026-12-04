@@ -1,0 +1,103 @@
+name: Build and Release Windows
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref == 'refs/heads/main' }}
+
+jobs:
+  build-and-release:
+    name: Build Windows x64 & Publish Release
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Qt 6.8.3 (MSVC 2022 x64)
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          host: 'windows'
+          target: 'desktop'
+          arch: 'win64_msvc2022_64'
+          cache: true
+
+      - name: Build, test, and deploy portable bundle
+        shell: pwsh
+        run: |
+          $qtRoot = if ($env:QT_ROOT_DIR -and (Test-Path "$env:QT_ROOT_DIR\bin\windeployqt.exe")) {
+            $env:QT_ROOT_DIR
+          } elseif ($env:Qt6_DIR -and (Test-Path "$env:Qt6_DIR\bin\windeployqt.exe")) {
+            $env:Qt6_DIR
+          } else {
+            throw "Unable to locate Qt root directory (QT_ROOT_DIR='$env:QT_ROOT_DIR', Qt6_DIR='$env:Qt6_DIR')."
+          }
+          Write-Host "Using Qt root: $qtRoot"
+          & powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build.ps1 -QtRoot $qtRoot -Deploy
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Package release assets
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path release-assets | Out-Null
+          Compress-Archive -Path 'dist\*' -DestinationPath 'release-assets\MiniPerformanceTool-windows-x64.zip' -Force
+          Copy-Item 'dist\MiniPerformanceTool.exe' 'release-assets\MiniPerformanceTool.exe' -Force
+          Get-ChildItem release-assets
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MiniPerformanceTool-windows-x64
+          path: |
+            release-assets/MiniPerformanceTool-windows-x64.zip
+            release-assets/MiniPerformanceTool.exe
+
+      - name: Prepare release metadata
+        id: release_meta
+        shell: pwsh
+        run: |
+          $shortSha = $env:GITHUB_SHA.Substring(0, 7)
+          $commitMsg = ((git log -1 --pretty=%s) -replace '[\r\n]+', ' ').Trim()
+          if ($env:GITHUB_REF -like 'refs/tags/v*') {
+            $tagName = $env:GITHUB_REF_NAME
+            $releaseName = "MiniPerformanceTool $tagName"
+          } else {
+            $tagName = 'latest'
+            $releaseName = "MiniPerformanceTool Latest ($shortSha)"
+            git tag -f latest
+            git push -f origin latest
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          "tag_name=$tagName" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "release_name=$releaseName" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "short_sha=$shortSha" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "commit_msg=$commitMsg" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ steps.release_meta.outputs.tag_name }}
+          name: ${{ steps.release_meta.outputs.release_name }}
+          make_latest: true
+          generate_release_notes: ${{ startsWith(github.ref, 'refs/tags/v') }}
+          body: |
+            ## 下载说明
+            - **推荐下载 `MiniPerformanceTool-windows-x64.zip`**：已使用 `windeployqt` 打包全部 Qt 运行时依赖，解压后直接双击 `MiniPerformanceTool.exe` 即可运行。
+            - **`MiniPerformanceTool.exe`**：仅单个可执行文件（需本机或同目录具备 Qt 6 运行库）。
+
+            ---
+            - Commit: `${{ steps.release_meta.outputs.short_sha }}` (${{ steps.release_meta.outputs.commit_msg }})
+          files: |
+            release-assets/MiniPerformanceTool-windows-x64.zip
+            release-assets/MiniPerformanceTool.exe
